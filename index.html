@@ -1,0 +1,1481 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Fiş Takip">
+    <title>Alışveriş Fişi Takip (€)</title>
+
+    <!-- Dinamik PWA Manifest ve İkon (Ana Ekrana Ekle Desteği) -->
+    <link id="pwa-manifest" rel="manifest">
+    <link id="apple-touch-icon" rel="apple-touch-icon">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: calc(5.25rem + env(safe-area-inset-bottom));
+        }
+        .safe-bottom {
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        /* Özel Kaydırma Çubuğu */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        @keyframes pulseScan {
+            0%, 100% { transform: translateY(0%); opacity: 0.7; }
+            50% { transform: translateY(100%); opacity: 1; }
+        }
+        .scan-line {
+            animation: pulseScan 2s infinite ease-in-out;
+        }
+        .tab-panel {
+            display: none;
+            animation: fadeIn 0.2s ease-out;
+        }
+        .tab-panel.active {
+            display: block;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen select-none">
+
+    <!-- Toast Bildirimi -->
+    <div id="toast" class="fixed top-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-96 bg-slate-900 text-white px-4 py-3.5 rounded-2xl shadow-2xl transform -translate-y-32 opacity-0 transition-all duration-300 z-50 flex items-center gap-3 border border-slate-700">
+        <i id="toast-icon" class="fas fa-check-circle text-emerald-400 text-lg shrink-0"></i>
+        <span id="toast-msg" class="text-xs sm:text-sm font-semibold leading-snug">İşlem başarılı</span>
+    </div>
+
+    <!-- Silme Onay Modalı -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-xs hidden items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100">
+            <div class="w-12 h-12 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center text-xl mb-3">
+                <i class="fas fa-trash-alt"></i>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900">Fişi Silmek İstiyor Musun?</h3>
+            <p class="text-xs text-slate-500 mt-1.5 mb-6 leading-relaxed">Bu fiş ve içindeki tüm ürün kalemleri kalıcı olarak silinecektir.</p>
+            <div class="flex gap-3">
+                <button onclick="closeConfirmModal()" class="flex-1 py-3 px-4 bg-slate-100 active:bg-slate-200 text-slate-700 font-bold rounded-2xl text-sm transition">Vazgeç</button>
+                <button id="confirm-delete-btn" class="flex-1 py-3 px-4 bg-red-600 active:bg-red-700 text-white font-bold rounded-2xl text-sm transition">Evet, Sil</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fiş Düzenleme Modalı -->
+    <div id="edit-modal" class="fixed inset-0 bg-slate-950/70 backdrop-blur-xs hidden flex-col z-50">
+        <div class="bg-white w-full h-full sm:max-w-lg sm:h-[90vh] sm:m-auto sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl">
+            <div class="bg-slate-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2.5">
+                    <i class="fas fa-edit text-emerald-400"></i>
+                    <h3 id="edit-modal-title" class="font-bold text-base">Fişi Düzenle / Manuel Ekle</h3>
+                </div>
+                <button onclick="closeEditModal()" class="w-9 h-9 rounded-xl bg-slate-800 text-slate-300 flex items-center justify-center">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-4">
+                <input type="hidden" id="modal-receipt-id">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Market / Mağaza *</label>
+                        <input type="text" id="modal-store" placeholder="Örn: Lidl, OKay, Colruyt" class="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-semibold focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-600 mb-1">Alışveriş Tarihi *</label>
+                        <input type="date" id="modal-date" class="w-full px-3.5 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-semibold focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                    </div>
+                </div>
+
+                <!-- Ürün Kalemleri Listesi -->
+                <div class="pt-2">
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="text-xs font-extrabold text-slate-700 uppercase tracking-wider">Fiş Kalemleri (Ürünler)</label>
+                        <button type="button" onclick="addModalItemRow()" class="px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold flex items-center gap-1 active:bg-emerald-100">
+                            <i class="fas fa-plus"></i> Ürün Ekle
+                        </button>
+                    </div>
+                    <div id="modal-items-container" class="space-y-2.5">
+                        <!-- Dinamik satırlar -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0 safe-bottom">
+                <div>
+                    <span class="text-[11px] text-slate-500 block">Hesaplanan Toplam</span>
+                    <span id="modal-total-display" class="text-xl font-extrabold text-slate-900">€0,00</span>
+                </div>
+                <button onclick="saveModalReceipt()" class="px-6 py-3.5 bg-emerald-600 active:bg-emerald-700 text-white font-bold rounded-2xl text-sm shadow-lg shadow-emerald-600/20 flex items-center gap-2">
+                    <i class="fas fa-check"></i> Kaydet
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Üst Başlık (Header) -->
+    <header class="bg-slate-900 text-white px-4 py-3.5 sticky top-0 z-30 shadow-md">
+        <div class="max-w-lg mx-auto flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400 to-emerald-600 text-slate-950 flex items-center justify-center font-extrabold text-lg shadow-inner">
+                    <i class="fas fa-receipt"></i>
+                </div>
+                <div>
+                    <h1 class="text-base font-extrabold tracking-tight leading-tight">Alışveriş Fişi Takip</h1>
+                    <p id="header-current-week" class="text-[11px] text-emerald-400 font-semibold">Pazardan Pazara Haftalık</p>
+                </div>
+            </div>
+            <button onclick="switchTab('settings')" id="api-status-badge" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-[11px] font-bold flex items-center gap-1.5 text-amber-400">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span>AI Ayarı</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- ANA İÇERİK KONTEYNERİ -->
+    <main class="max-w-lg mx-auto px-4 pt-4 space-y-5">
+
+        <!-- ========================================================= -->
+        <!-- SEKME 1: TARA / EKLE (KAMERA & AI FİŞ OKUYUCU)            -->
+        <!-- ========================================================= -->
+        <section id="tab-scan" class="tab-panel active space-y-4">
+
+            <!-- API Anahtarı Uyarı Kartı (Anahtar girilmemişse görünür) -->
+            <div id="api-warning-banner" class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-start gap-3">
+                <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0 mt-0.5">
+                    <i class="fas fa-key"></i>
+                </div>
+                <div class="flex-1">
+                    <h4 class="text-xs font-extrabold text-amber-950">Yapay Zeka Okuma İçin Anahtar Gerekli</h4>
+                    <p class="text-[11px] text-amber-800 mt-0.5 leading-relaxed">Fiş fotoğraflarını otomatik okutmak için ücretsiz Gemini API anahtarını Ayarlar sekmesinden bir kez kaydet.</p>
+                    <button onclick="switchTab('settings')" class="mt-2 px-3 py-1.5 bg-amber-600 text-white rounded-xl text-xs font-bold">Anahtarı Gir →</button>
+                </div>
+            </div>
+
+            <!-- Bu Haftanın Özeti (Pazardan Pazara) -->
+            <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white rounded-3xl p-5 shadow-lg relative overflow-hidden">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">Bu Hafta (Pazar – Pazar)</span>
+                        <h2 id="home-week-total" class="text-3xl font-extrabold mt-2 tracking-tight">€0,00</h2>
+                        <p id="home-week-range" class="text-xs text-slate-400 mt-1">-</p>
+                    </div>
+                    <div class="text-right">
+                        <div class="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center text-emerald-400 text-xl ml-auto mb-1">
+                            <i class="fas fa-shopping-basket"></i>
+                        </div>
+                        <span id="home-week-count" class="text-xs font-bold text-slate-300">0 fiş</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kamera ve Galeri Tarama Kartı -->
+            <div class="bg-white rounded-3xl p-5 shadow-xs border border-slate-200/80 space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900">Fiş Tara ve Kaydet</h3>
+                        <p class="text-xs text-slate-500">AI ürünleri tek tek okur ve kategorize eder</p>
+                    </div>
+                    <!-- Otomatik Kaydet Anahtarı -->
+                    <label class="flex items-center gap-2 cursor-pointer bg-slate-50 px-3 py-2 rounded-2xl border border-slate-200">
+                        <input type="checkbox" id="auto-save-toggle" checked class="w-4 h-4 accent-emerald-600 rounded">
+                        <span class="text-xs font-bold text-slate-700">Oto Kaydet</span>
+                    </label>
+                </div>
+
+                <!-- Gizli Dosya Inputları -->
+                <input type="file" id="camera-input" accept="image/*" capture="environment" onchange="handleImageUpload(event)" class="hidden">
+                <input type="file" id="gallery-input" accept="image/*" onchange="handleImageUpload(event)" class="hidden">
+
+                <!-- Büyük Mobil Dokunmatik Butonlar -->
+                <div class="grid grid-cols-1 gap-3">
+                    <button type="button" onclick="document.getElementById('camera-input').click()"
+                        class="w-full py-4 px-5 bg-emerald-600 active:bg-emerald-700 text-white rounded-2xl font-extrabold text-base shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-3 transition transform active:scale-[0.98]">
+                        <i class="fas fa-camera text-xl"></i>
+                        <span>Kamerayla Fiş Çek</span>
+                    </button>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <button type="button" onclick="document.getElementById('gallery-input').click()"
+                            class="py-3.5 px-4 bg-slate-100 active:bg-slate-200 text-slate-800 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+                            <i class="fas fa-images text-blue-600"></i>
+                            <span>Galeriden Seç</span>
+                        </button>
+
+                        <button type="button" onclick="openManualEntryModal()"
+                            class="py-3.5 px-4 bg-slate-100 active:bg-slate-200 text-slate-800 rounded-2xl font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition">
+                            <i class="fas fa-pen text-amber-600"></i>
+                            <span>Manuel Giriş</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- AI Okuma Yükleniyor Animasyonu -->
+                <div id="ai-scanning-box" class="hidden bg-slate-900 text-white rounded-2xl p-5 text-center space-y-3 relative overflow-hidden">
+                    <div class="relative w-16 h-16 mx-auto bg-slate-800 rounded-2xl flex items-center justify-center text-emerald-400 text-2xl border border-slate-700 overflow-hidden">
+                        <i class="fas fa-receipt"></i>
+                        <div class="absolute inset-x-0 top-0 h-1 bg-emerald-400 shadow-[0_0_12px_#34d399] scan-line"></div>
+                    </div>
+                    <div>
+                        <h4 class="text-sm font-extrabold text-white">Yapay Zeka Fişi Okuyor...</h4>
+                        <p id="ai-scan-status" class="text-xs text-slate-400 mt-1">Fotoğraf sıkıştırılıyor ve ürünler ayrıştırılıyor</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Son Taranan / Kaydedilen Fiş Önizleme Kartı -->
+            <div id="last-scanned-card" class="hidden bg-white rounded-3xl p-5 shadow-xs border-2 border-emerald-500/40 space-y-3">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                            <i class="fas fa-check-double"></i>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-600">Son Kaydedilen Fiş</span>
+                            <h4 id="last-store-name" class="text-sm font-extrabold text-slate-900">Lidl</h4>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <span id="last-receipt-total" class="text-lg font-extrabold text-emerald-600">€0,00</span>
+                        <span id="last-receipt-date" class="block text-[11px] text-slate-400">12.12.2026</span>
+                    </div>
+                </div>
+                <div id="last-items-list" class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    <!-- Kalemler buraya eklenecek -->
+                </div>
+                <div class="pt-2 flex gap-2">
+                    <button id="last-edit-btn" class="flex-1 py-2.5 bg-slate-100 active:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold">
+                        <i class="fas fa-pen mr-1"></i> Kalemleri Düzenle
+                    </button>
+                    <button onclick="switchTab('weekly')" class="flex-1 py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold">
+                        Haftalık Listeye Git →
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SEKME 2: HAFTALIK (PAZARDAN PAZARA GRUPLAMA)              -->
+        <!-- ========================================================= -->
+        <section id="tab-weekly" class="tab-panel space-y-4">
+            <div class="flex items-center justify-between px-1">
+                <div>
+                    <h2 class="text-lg font-extrabold text-slate-900">Haftalık Harcamalar</h2>
+                    <p class="text-xs text-slate-500">Her hafta <strong class="text-slate-700">Pazar'dan Pazar'a</strong> otomatik ayrılır</p>
+                </div>
+                <span id="weekly-total-badge" class="px-3 py-1 bg-slate-900 text-white rounded-xl text-xs font-bold">0 Hafta</span>
+            </div>
+
+            <!-- Haftalık Akordeon Listesi -->
+            <div id="weekly-accordion-list" class="space-y-3.5">
+                <!-- JavaScript ile Pazardan Pazara haftalar doldurulacak -->
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SEKME 3: KATEGORİLER & ÜRÜN ARAMA                         -->
+        <!-- ========================================================= -->
+        <section id="tab-categories" class="tab-panel space-y-4">
+            <!-- Dönem Seçici -->
+            <div class="bg-white p-3 rounded-2xl shadow-xs border border-slate-200/80">
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button onclick="setAnalyticsPeriod('thisWeek', this)" class="period-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-900 text-white transition">Bu Hafta</button>
+                    <button onclick="setAnalyticsPeriod('lastWeek', this)" class="period-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 transition">Geçen Hafta</button>
+                    <button onclick="setAnalyticsPeriod('thisMonth', this)" class="period-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 transition">Bu Ay</button>
+                    <button onclick="setAnalyticsPeriod('all', this)" class="period-btn py-2 px-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-600 transition">Tümü</button>
+                </div>
+            </div>
+
+            <!-- Ürün Arama Çubuğu -->
+            <div class="bg-white p-4 rounded-3xl shadow-xs border border-slate-200/80 space-y-3">
+                <label class="text-xs font-extrabold text-slate-700 uppercase tracking-wider block">Geçmiş Fişlerde Ürün Ara</label>
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3.5 top-3.5 text-slate-400 text-sm"></i>
+                    <input type="text" id="product-search-input" oninput="renderProductSearch()" placeholder="Örn: tavuk, süt, yumurta, deterjan..."
+                        class="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-medium focus:bg-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                </div>
+                <div id="product-search-results" class="hidden space-y-2 pt-1 max-h-60 overflow-y-auto">
+                    <!-- Arama sonuçları -->
+                </div>
+            </div>
+
+            <!-- Kategori Dağılım Kartı -->
+            <div class="bg-white p-5 rounded-3xl shadow-xs border border-slate-200/80 space-y-4">
+                <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900">Kategori Harcamaları</h3>
+                        <p id="analytics-period-label" class="text-xs text-slate-500">Bu Hafta (Pazar – Pazar)</p>
+                    </div>
+                    <span id="analytics-grand-total" class="text-lg font-extrabold text-emerald-600">€0,00</span>
+                </div>
+
+                <div id="category-breakdown-list" class="space-y-3.5">
+                    <!-- Kategori barları -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SEKME 4: AYARLAR, API ANAHTARI & YEDEKLEME                -->
+        <!-- ========================================================= -->
+        <section id="tab-settings" class="tab-panel space-y-4">
+
+            <!-- Gemini API Anahtarı Ayarı -->
+            <div class="bg-white p-5 rounded-3xl shadow-xs border border-slate-200/80 space-y-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg">
+                        <i class="fas fa-robot"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900">Yapay Zeka (Gemini) API Anahtarı</h3>
+                        <p class="text-xs text-slate-500">Fiş fotoğraflarını otomatik okumak için gereklidir</p>
+                    </div>
+                </div>
+
+                <div class="space-y-2 pt-1">
+                    <input type="password" id="gemini-api-key-input" placeholder="AIzaSy..."
+                        class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-mono focus:bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                    <div class="flex gap-2">
+                        <button onclick="saveApiKey()" class="flex-1 py-3 bg-indigo-600 active:bg-indigo-700 text-white rounded-2xl text-xs font-extrabold">
+                            Anahtarı Kaydet
+                        </button>
+                        <button onclick="toggleApiKeyVisibility()" class="px-4 py-3 bg-slate-100 text-slate-700 rounded-2xl text-xs font-bold">
+                            <i id="eye-icon" class="fas fa-eye"></i>
+                        </button>
+                    </div>
+                </div>
+                <p class="text-[11px] text-slate-400 leading-relaxed">
+                    Ücretsiz anahtar almak için: <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-indigo-600 underline font-semibold">aistudio.google.com</a> adresinden "Create API key" oluşturup buraya yapıştırın. Anahtar yalnızca telefonunuzda saklanır.
+                </p>
+            </div>
+
+            <!-- Telefona Uygulama Olarak Kurma Rehberi -->
+            <div class="bg-emerald-50 border border-emerald-200 p-5 rounded-3xl space-y-2">
+                <h4 class="text-sm font-extrabold text-emerald-950 flex items-center gap-2">
+                    <i class="fab fa-android text-emerald-600 text-lg"></i>
+                    Android Ana Ekrana Uygulama Olarak Ekle
+                </h4>
+                <ol class="text-xs text-emerald-900 space-y-1.5 list-decimal list-inside leading-relaxed">
+                    <li>Bu dosyayı telefonunda <strong>Google Chrome</strong> ile aç.</li>
+                    <li>Sağ üst köşedeki <strong>üç nokta (⋮)</strong> menüsüne dokun.</li>
+                    <li><strong>"Ana ekrana ekle"</strong> veya <strong>"Uygulamayı yükle"</strong> seçeneğine bas.</li>
+                    <li>Artık telefon menünde kendi simgesiyle tam ekran uygulama olarak açılacaktır.</li>
+                </ol>
+            </div>
+
+            <!-- Veri Yedekleme & Dışa Aktarma -->
+            <div class="bg-white p-5 rounded-3xl shadow-xs border border-slate-200/80 space-y-3">
+                <h3 class="text-sm font-extrabold text-slate-900">Veri Yedekleme & Raporlama</h3>
+
+                <div class="grid grid-cols-1 gap-2.5">
+                    <button onclick="exportCSV()" class="w-full py-3.5 px-4 bg-emerald-600 active:bg-emerald-700 text-white rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2">
+                        <i class="fas fa-file-excel text-base"></i> Excel (CSV) Olarak İndir
+                    </button>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button onclick="exportJSON()" class="py-3 px-4 bg-slate-100 active:bg-slate-200 text-slate-800 rounded-2xl text-xs font-bold flex items-center justify-center gap-2">
+                            <i class="fas fa-download text-blue-600"></i> Yedek İndir
+                        </button>
+                        <label class="py-3 px-4 bg-slate-100 active:bg-slate-200 text-slate-800 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fas fa-upload text-purple-600"></i> Yedek Yükle
+                            <input type="file" accept=".json" onchange="importJSON(event)" class="hidden">
+                        </label>
+                    </div>
+
+                    <button onclick="loadDemoReceipts()" class="w-full py-3 px-4 bg-amber-50 active:bg-amber-100 text-amber-800 border border-amber-200 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 mt-1">
+                        <i class="fas fa-magic"></i> Örnek Fiş Verileri Yükle (Test İçin)
+                    </button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- SABİT ALT NAVİGASYON ÇUBUĞU (4 SEKME) -->
+    <nav class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 z-40 safe-bottom shadow-[0_-4px_20px_rgba(0,0,0,0.04)]">
+        <div class="max-w-lg mx-auto grid grid-cols-4 h-16">
+            <button onclick="switchTab('scan')" data-tab="scan" class="nav-btn flex flex-col items-center justify-center gap-1 text-emerald-600 font-extrabold transition">
+                <i class="fas fa-camera text-lg"></i>
+                <span class="text-[11px]">Tara / Ekle</span>
+            </button>
+            <button onclick="switchTab('weekly')" data-tab="weekly" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 font-semibold transition">
+                <i class="fas fa-calendar-week text-lg"></i>
+                <span class="text-[11px]">Haftalık</span>
+            </button>
+            <button onclick="switchTab('categories')" data-tab="categories" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 font-semibold transition">
+                <i class="fas fa-chart-pie text-lg"></i>
+                <span class="text-[11px]">Kategoriler</span>
+            </button>
+            <button onclick="switchTab('settings')" data-tab="settings" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-400 font-semibold transition">
+                <i class="fas fa-cog text-lg"></i>
+                <span class="text-[11px]">Ayarlar</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        // =========================================================================
+        // 1. SABİTLER VE VERİ YAPISI
+        // =========================================================================
+        const STORAGE_KEY = 'alisveris_fisleri_v1';
+        const API_KEY_STORAGE = 'gemini_api_key_v1';
+
+        const CATEGORIES = [
+            { name: 'Et & Tavuk', icon: 'fa-drumstick-bite', color: 'bg-rose-500', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
+            { name: 'Süt & Kahvaltılık', icon: 'fa-cheese', color: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+            { name: 'Meyve & Sebze', icon: 'fa-apple-alt', color: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+            { name: 'Fırın & Temel Gıda', icon: 'fa-bread-slice', color: 'bg-orange-500', badge: 'bg-orange-50 text-orange-700 border-orange-200' },
+            { name: 'İçecek', icon: 'fa-wine-bottle', color: 'bg-sky-500', badge: 'bg-sky-50 text-sky-700 border-sky-200' },
+            { name: 'Atıştırmalık & Tatlı', icon: 'fa-cookie-bite', color: 'bg-purple-500', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
+            { name: 'Temizlik & Ev', icon: 'fa-pump-soap', color: 'bg-cyan-500', badge: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+            { name: 'Kişisel Bakım & Diğer', icon: 'fa-shopping-bag', color: 'bg-slate-500', badge: 'bg-slate-100 text-slate-700 border-slate-200' }
+        ];
+
+        const MONTHS_TR_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+        let receipts = [];
+        let analyticsPeriod = 'thisWeek';
+        let deleteTargetId = null;
+        let expandedWeekKeys = new Set();
+        let expandedReceiptIds = new Set();
+
+        // =========================================================================
+        // 2. PWA MANIFEST & İKON OLUŞTURUCU (ANA EKRANA EKLE İÇİN)
+        // =========================================================================
+        function initPWA() {
+            const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                <rect width="512" height="512" rx="112" fill="#0f172a"/>
+                <rect x="96" y="72" width="320" height="368" rx="36" fill="#10b981"/>
+                <rect x="144" y="136" width="224" height="28" rx="14" fill="#0f172a"/>
+                <rect x="144" y="196" width="160" height="24" rx="12" fill="#0f172a"/>
+                <rect x="144" y="252" width="190" height="24" rx="12" fill="#0f172a"/>
+                <text x="256" y="375" font-family="Arial, sans-serif" font-weight="bold" font-size="96" fill="#0f172a" text-anchor="middle">€</text>
+            </svg>`;
+            const iconDataUri = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgIcon)));
+            document.getElementById('apple-touch-icon').href = iconDataUri;
+
+            const manifest = {
+                name: "Alışveriş Fişi Takip",
+                short_name: "Fiş Takip",
+                description: "Kasa fişlerini yapay zeka ile okuyan ve Pazardan Pazara haftalık takip eden mobil uygulama",
+                start_url: ".",
+                display: "standalone",
+                background_color: "#0f172a",
+                theme_color: "#0f172a",
+                icons: [
+                    { src: iconDataUri, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }
+                ]
+            };
+            const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+            document.getElementById('pwa-manifest').href = URL.createObjectURL(manifestBlob);
+        }
+
+        // =========================================================================
+        // 3. BAŞLANGIÇ & VERİ SAKLAMA
+        // =========================================================================
+        window.onload = function() {
+            initPWA();
+            loadReceipts();
+            checkApiKeyStatus();
+
+            // Mevcut haftayı otomatik açık tut
+            const currentWeek = getSundayToSundayRange(toLocalISODate(new Date()));
+            expandedWeekKeys.add(currentWeek.key);
+
+            refreshAllViews();
+        };
+
+        function loadReceipts() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                receipts = raw ? JSON.parse(raw) : [];
+            } catch (e) {
+                receipts = [];
+            }
+        }
+
+        function saveReceipts() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(receipts));
+            } catch (e) {
+                showToast("Cihaz hafızası dolu, kayıt yapılamadı!", "error");
+            }
+        }
+
+        function getActiveApiKey() {
+            return (window.__GEMINI_API_KEY__ || localStorage.getItem(API_KEY_STORAGE) || "").trim();
+        }
+
+        function checkApiKeyStatus() {
+            const key = getActiveApiKey();
+            const input = document.getElementById('gemini-api-key-input');
+            const banner = document.getElementById('api-warning-banner');
+            const badge = document.getElementById('api-status-badge');
+
+            if (input && localStorage.getItem(API_KEY_STORAGE)) {
+                input.value = localStorage.getItem(API_KEY_STORAGE);
+            }
+
+            // Canvas ortamında runtime proxy varsa veya kullanıcı anahtar girdiyse uyarıyı gizle
+            const isCanvasEnv = window.location.protocol.startsWith('http') && window.location.hostname.includes('googleusercontent');
+            if (key || isCanvasEnv) {
+                banner.classList.add('hidden');
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-300">AI Hazır</span>`;
+            } else {
+                banner.classList.remove('hidden');
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>AI Ayarı</span>`;
+            }
+        }
+
+        function saveApiKey() {
+            const val = document.getElementById('gemini-api-key-input').value.trim();
+            localStorage.setItem(API_KEY_STORAGE, val);
+            checkApiKeyStatus();
+            showToast(val ? "Gemini API anahtarı kaydedildi." : "API anahtarı temizlendi.");
+        }
+
+        function toggleApiKeyVisibility() {
+            const inp = document.getElementById('gemini-api-key-input');
+            const eye = document.getElementById('eye-icon');
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                eye.className = 'fas fa-eye-slash';
+            } else {
+                inp.type = 'password';
+                eye.className = 'fas fa-eye';
+            }
+        }
+
+        // =========================================================================
+        // 4. PAZARDAN PAZARA (SUNDAY-TO-SUNDAY) HAFTA HESAPLAMA MANTIĞI
+        // =========================================================================
+        // Kural: Her hafta Pazar günü (00:00) başlar ve bir sonraki Pazar gününe (7 gün sonra) kadar sürer.
+        // Örn: 6 Aralık Pazar – 13 Aralık Pazar (6 Ara dahil, 12 Ara Cmt dahil; 13 Ara Pazar yeni haftanın başıdır).
+        function parseLocalDate(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function toLocalISODate(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function getSundayToSundayRange(dateStr) {
+            const d = parseLocalDate(dateStr);
+            const dayOfWeek = d.getDay(); // 0 = Pazar, 1 = Pazartesi, ..., 6 = Cumartesi
+            const startSunday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayOfWeek);
+            const nextSunday = new Date(startSunday.getFullYear(), startSunday.getMonth(), startSunday.getDate() + 7);
+
+            const startISO = toLocalISODate(startSunday);
+            const nextSundayISO = toLocalISODate(nextSunday);
+
+            const startLabel = `${startSunday.getDate()} ${MONTHS_TR_SHORT[startSunday.getMonth()]} Pazar`;
+            const endLabel = `${nextSunday.getDate()} ${MONTHS_TR_SHORT[nextSunday.getMonth()]} Pazar`;
+
+            return {
+                key: startISO,
+                startISO: startISO,
+                endExclusiveISO: nextSundayISO,
+                label: `${startLabel} – ${endLabel}`,
+                year: startSunday.getFullYear()
+            };
+        }
+
+        // =========================================================================
+        // 5. GÖRSEL SIKIŞTIRMA VE GEMINI AI FİŞ OKUMA
+        // =========================================================================
+        function compressImageToBase64(file, maxWidth = 1200, quality = 0.8) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    const img = new Image();
+                    img.onload = function() {
+                        let width = img.width;
+                        let height = img.height;
+
+                        if (width > maxWidth) {
+                            height = Math.round((height * maxWidth) / width);
+                            width = maxWidth;
+                        }
+
+                        const canvas = document.createElement('canvas');
+                        canvas.width = width;
+                        canvas.height = height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, width, height);
+
+                        const compressedDataUrl = canvas.toDataURL('image/jpeg', quality);
+                        resolve(compressedDataUrl.split(',')[1]);
+                    };
+                    img.onerror = reject;
+                    img.src = event.target.result;
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function fetchWithRetry(url, options, maxRetries = 3) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const res = await fetch(url, options);
+                    if (res.ok) return res;
+                    if (res.status === 429 || res.status >= 500) {
+                        if (attempt === maxRetries) throw new Error(`Sunucu hatası (${res.status})`);
+                    } else {
+                        const errBody = await res.json().catch(() => ({}));
+                        throw new Error(errBody?.error?.message || `API Hatası (${res.status})`);
+                    }
+                } catch (err) {
+                    if (attempt === maxRetries) throw err;
+                }
+                await new Promise(r => setTimeout(r, delay));
+                delay *= 2;
+            }
+        }
+
+        async function handleImageUpload(event) {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+
+            const scanBox = document.getElementById('ai-scanning-box');
+            const scanStatus = document.getElementById('ai-scan-status');
+            scanBox.classList.remove('hidden');
+            scanStatus.textContent = "Fotoğraf sıkıştırılıyor...";
+
+            try {
+                const base64Jpeg = await compressImageToBase64(file, 1200, 0.8);
+                scanStatus.textContent = "Ürünler ve fiyatlar yapay zeka ile okunuyor...";
+
+                const apiKey = getActiveApiKey();
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+                const todayStr = toLocalISODate(new Date());
+                const allowedCategoryNames = CATEGORIES.map(c => c.name).join("', '");
+
+                const prompt = `Bu bir market veya mağaza kasa fişidir (Belçika/Avrupa fişi olabilir: Felemenkçe, Fransızca veya Türkçe).
+Fişteki mağaza adını, alışveriş tarihini, genel toplamı (€) ve FİŞTEKİ HER BİR ÜRÜN KALEMİNİ tek tek çıkar.
+
+Kurallar:
+1. store: Market veya mağaza adı (örn: 'Lidl', 'OKay', 'Colruyt', 'Aldi', 'Action', 'Carrefour', 'Grandi Markt').
+2. date: Fiş tarihi 'YYYY-MM-DD' formatında. Okunamıyorsa '${todayStr}' kullan.
+3. totalAmount: Fişin ödenen genel toplam tutarı (ondalıklı sayı, örn: 42.85).
+4. items: Fişteki her bir ürün için dizi:
+   - name: Ürün adı (Türkçe anlaşılır karşılığıyla veya kısa net ürün adı, örn: 'Tavuk Göğsü (Kipfilet)', 'Tam Yağlı Süt', 'Domates').
+   - quantity: Adet veya gramaj bilgisi (örn: '1 adet', '2x', '0.85 kg').
+   - price: O satırın toplam Euro (€) fiyatı (indirim varsa düşülmüş net satır fiyatı, sayı olarak).
+   - category: Şu kategorilerden EN UYGUN olanını seç: '${allowedCategoryNames}'.`;
+
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            { inlineData: { mimeType: "image/jpeg", data: base64Jpeg } }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                store: { type: "STRING" },
+                                date: { type: "STRING" },
+                                totalAmount: { type: "NUMBER" },
+                                items: {
+                                    type: "ARRAY",
+                                    items: {
+                                        type: "OBJECT",
+                                        properties: {
+                                            name: { type: "STRING" },
+                                            quantity: { type: "STRING" },
+                                            price: { type: "NUMBER" },
+                                            category: { type: "STRING" }
+                                        },
+                                        required: ["name", "price", "category"]
+                                    }
+                                }
+                            },
+                            required: ["store", "date", "totalAmount", "items"]
+                        }
+                    }
+                };
+
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json();
+                const textResp = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!textResp) throw new Error("Yapay zekadan veri alınamadı.");
+
+                const parsed = JSON.parse(textResp);
+                const validCategories = new Set(CATEGORIES.map(c => c.name));
+
+                const cleanedItems = (parsed.items || []).map(item => ({
+                    name: item.name || 'Ürün',
+                    quantity: item.quantity || '1 adet',
+                    price: Number(item.price) || 0,
+                    category: validCategories.has(item.category) ? item.category : 'Kişisel Bakım & Diğer'
+                }));
+
+                const itemsSum = cleanedItems.reduce((acc, it) => acc + it.price, 0);
+                const finalTotal = (typeof parsed.totalAmount === 'number' && parsed.totalAmount > 0)
+                    ? parsed.totalAmount
+                    : itemsSum;
+
+                const receiptObj = {
+                    id: 'rcp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                    store: parsed.store || 'Market Alışverişi',
+                    date: (/^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) ? parsed.date : todayStr,
+                    totalAmount: Number(finalTotal.toFixed(2)),
+                    items: cleanedItems
+                };
+
+                const isAutoSave = document.getElementById('auto-save-toggle').checked;
+
+                if (isAutoSave) {
+                    receipts.push(receiptObj);
+                    saveReceipts();
+
+                    // İlgili haftayı açık yap
+                    const weekInfo = getSundayToSundayRange(receiptObj.date);
+                    expandedWeekKeys.add(weekInfo.key);
+                    expandedReceiptIds.add(receiptObj.id);
+
+                    refreshAllViews();
+                    showLastScannedCard(receiptObj);
+                    showToast(`${receiptObj.store} fişi (${cleanedItems.length} ürün) okundu ve kaydedildi!`);
+                } else {
+                    openEditModalWithData(receiptObj, true);
+                    showToast("Fiş okundu! Kontrol edip Kaydet'e basın.");
+                }
+
+            } catch (err) {
+                showToast("Fiş okunamadı: " + (err.message || "Bağlantı veya API anahtarı hatası"), "error");
+            } finally {
+                scanBox.classList.add('hidden');
+            }
+        }
+
+        function showLastScannedCard(receipt) {
+            const card = document.getElementById('last-scanned-card');
+            card.classList.remove('hidden');
+            document.getElementById('last-store-name').textContent = receipt.store;
+            document.getElementById('last-receipt-total').textContent = formatEuro(receipt.totalAmount);
+            document.getElementById('last-receipt-date').textContent = formatDateTR(receipt.date);
+
+            const listEl = document.getElementById('last-items-list');
+            listEl.innerHTML = receipt.items.map(it => {
+                const catStyle = getCategoryMeta(it.category);
+                return `
+                    <div class="flex items-center justify-between py-1.5 px-2.5 bg-slate-50 rounded-xl text-xs">
+                        <div class="min-w-0 pr-2">
+                            <p class="font-bold text-slate-800 truncate">${escapeHtml(it.name)}</p>
+                            <span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded border mt-0.5 ${catStyle.badge}">${escapeHtml(it.category)}</span>
+                        </div>
+                        <span class="font-extrabold text-slate-900 shrink-0">${formatEuro(it.price)}</span>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('last-edit-btn').onclick = () => openEditModal(receipt.id);
+        }
+
+        // =========================================================================
+        // 6. MANUEL GİRİŞ VE DÜZENLEME MODALI
+        // =========================================================================
+        function openManualEntryModal() {
+            const blank = {
+                id: '',
+                store: '',
+                date: toLocalISODate(new Date()),
+                items: [{ name: '', quantity: '1 adet', price: 0, category: 'Fırın & Temel Gıda' }]
+            };
+            openEditModalWithData(blank, true);
+        }
+
+        function openEditModal(id) {
+            const found = receipts.find(r => r.id === id);
+            if (!found) return;
+            openEditModalWithData(JSON.parse(JSON.stringify(found)), false);
+        }
+
+        function openEditModalWithData(receiptData, isNew) {
+            document.getElementById('edit-modal-title').textContent = isNew ? "Yeni Fiş Kaydı" : "Fişi Düzenle";
+            document.getElementById('modal-receipt-id').value = isNew ? '' : receiptData.id;
+            document.getElementById('modal-store').value = receiptData.store || '';
+            document.getElementById('modal-date').value = receiptData.date || toLocalISODate(new Date());
+
+            const container = document.getElementById('modal-items-container');
+            container.innerHTML = '';
+            (receiptData.items || []).forEach(item => addModalItemRow(item));
+            updateModalTotal();
+
+            const modal = document.getElementById('edit-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeEditModal() {
+            const modal = document.getElementById('edit-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function addModalItemRow(item = { name: '', quantity: '1 adet', price: '', category: 'Fırın & Temel Gıda' }) {
+            const container = document.getElementById('modal-items-container');
+            const row = document.createElement('div');
+            row.className = "modal-item-row bg-slate-50 p-3 rounded-2xl border border-slate-200 space-y-2";
+
+            const optionsHtml = CATEGORIES.map(c =>
+                `<option value="${c.name}" ${c.name === item.category ? 'selected' : ''}>${c.name}</option>`
+            ).join('');
+
+            row.innerHTML = `
+                <div class="flex items-center gap-2">
+                    <input type="text" class="item-name flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none" placeholder="Ürün adı" value="${escapeHtml(item.name || '')}">
+                    <button type="button" onclick="this.closest('.modal-item-row').remove(); updateModalTotal();" class="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                        <i class="fas fa-trash-alt text-xs"></i>
+                    </button>
+                </div>
+                <div class="grid grid-cols-12 gap-2">
+                    <select class="item-cat col-span-6 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-[11px] font-semibold outline-none">
+                        ${optionsHtml}
+                    </select>
+                    <input type="text" class="item-qty col-span-3 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-[11px] text-center outline-none" placeholder="Adet" value="${escapeHtml(item.quantity || '1 adet')}">
+                    <input type="number" step="0.01" oninput="updateModalTotal()" class="item-price col-span-3 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-extrabold text-right outline-none" placeholder="0.00" value="${item.price !== '' ? item.price : ''}">
+                </div>
+            `;
+            container.appendChild(row);
+        }
+
+        function updateModalTotal() {
+            let sum = 0;
+            document.querySelectorAll('#modal-items-container .item-price').forEach(inp => {
+                const v = parseFloat(inp.value);
+                if (!isNaN(v)) sum += v;
+            });
+            document.getElementById('modal-total-display').textContent = formatEuro(sum);
+        }
+
+        function saveModalReceipt() {
+            const id = document.getElementById('modal-receipt-id').value;
+            const store = document.getElementById('modal-store').value.trim();
+            const date = document.getElementById('modal-date').value;
+
+            if (!store || !date) {
+                showToast("Lütfen market adı ve tarih girin.", "error");
+                return;
+            }
+
+            const items = [];
+            document.querySelectorAll('#modal-items-container .modal-item-row').forEach(row => {
+                const name = row.querySelector('.item-name').value.trim();
+                const category = row.querySelector('.item-cat').value;
+                const quantity = row.querySelector('.item-qty').value.trim() || '1 adet';
+                const price = parseFloat(row.querySelector('.item-price').value) || 0;
+                if (name) {
+                    items.push({ name, category, quantity, price });
+                }
+            });
+
+            if (items.length === 0) {
+                showToast("En az bir ürün kalemi eklemelisiniz.", "error");
+                return;
+            }
+
+            const totalAmount = Number(items.reduce((acc, i) => acc + i.price, 0).toFixed(2));
+
+            if (id) {
+                const idx = receipts.findIndex(r => r.id === id);
+                if (idx !== -1) {
+                    receipts[idx] = { ...receipts[idx], store, date, totalAmount, items };
+                    showToast("Fiş güncellendi.");
+                }
+            } else {
+                const newRcp = {
+                    id: 'rcp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                    store,
+                    date,
+                    totalAmount,
+                    items
+                };
+                receipts.push(newRcp);
+                const weekInfo = getSundayToSundayRange(date);
+                expandedWeekKeys.add(weekInfo.key);
+                showLastScannedCard(newRcp);
+                showToast("Fiş başarıyla kaydedildi.");
+            }
+
+            saveReceipts();
+            closeEditModal();
+            refreshAllViews();
+        }
+
+        // =========================================================================
+        // 7. SİLME İŞLEMİ
+        // =========================================================================
+        function askDeleteReceipt(id) {
+            deleteTargetId = id;
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            document.getElementById('confirm-delete-btn').onclick = () => {
+                if (deleteTargetId) {
+                    receipts = receipts.filter(r => r.id !== deleteTargetId);
+                    saveReceipts();
+                    refreshAllViews();
+                    showToast("Fiş silindi.");
+                }
+                closeConfirmModal();
+            };
+        }
+
+        function closeConfirmModal() {
+            deleteTargetId = null;
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        // =========================================================================
+        // 8. GÖRÜNÜMLERİ GÜNCELLEME (HAFTALIK PAZARDAN PAZARA & KATEGORİLER)
+        // =========================================================================
+        function refreshAllViews() {
+            renderHomeSummary();
+            renderWeeklyView();
+            renderCategoriesView();
+            renderProductSearch();
+        }
+
+        function renderHomeSummary() {
+            const currentWeek = getSundayToSundayRange(toLocalISODate(new Date()));
+            document.getElementById('header-current-week').textContent = currentWeek.label;
+            document.getElementById('home-week-range').textContent = currentWeek.label;
+
+            const thisWeekReceipts = receipts.filter(r => getSundayToSundayRange(r.date).key === currentWeek.key);
+            const sum = thisWeekReceipts.reduce((acc, r) => acc + r.totalAmount, 0);
+
+            document.getElementById('home-week-total').textContent = formatEuro(sum);
+            document.getElementById('home-week-count').textContent = `${thisWeekReceipts.length} fiş`;
+        }
+
+        function renderWeeklyView() {
+            const container = document.getElementById('weekly-accordion-list');
+            container.innerHTML = '';
+
+            if (receipts.length === 0) {
+                document.getElementById('weekly-total-badge').textContent = '0 Hafta';
+                container.innerHTML = `
+                    <div class="bg-white rounded-3xl p-8 text-center border border-slate-200/80">
+                        <div class="w-14 h-14 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3 text-2xl">
+                            <i class="fas fa-receipt"></i>
+                        </div>
+                        <h4 class="text-sm font-extrabold text-slate-800">Henüz Kayıtlı Fiş Yok</h4>
+                        <p class="text-xs text-slate-500 mt-1">Kamerayla ilk fişini çektiğinde burada Pazardan Pazara haftalık olarak gruplanacaktır.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            // Fişleri Pazardan Pazara haftalara göre grupla
+            const weekMap = new Map();
+            receipts.forEach(rcp => {
+                const w = getSundayToSundayRange(rcp.date);
+                if (!weekMap.has(w.key)) {
+                    weekMap.set(w.key, { info: w, receipts: [], total: 0, catTotals: {} });
+                }
+                const entry = weekMap.get(w.key);
+                entry.receipts.push(rcp);
+                entry.total += rcp.totalAmount;
+
+                (rcp.items || []).forEach(it => {
+                    entry.catTotals[it.category] = (entry.catTotals[it.category] || 0) + it.price;
+                });
+            });
+
+            // Haftaları en yeniden en eskiye sırala
+            const sortedWeeks = Array.from(weekMap.values()).sort((a, b) => b.info.key.localeCompare(a.info.key));
+            document.getElementById('weekly-total-badge').textContent = `${sortedWeeks.length} Hafta`;
+
+            const currentWeekKey = getSundayToSundayRange(toLocalISODate(new Date())).key;
+
+            sortedWeeks.forEach(week => {
+                const isExpanded = expandedWeekKeys.has(week.info.key);
+                const isCurrent = week.info.key === currentWeekKey;
+
+                // Haftanın kategori mini çubuğu
+                let miniBarHtml = '';
+                if (week.total > 0) {
+                    const segments = CATEGORIES.map(cat => {
+                        const val = week.catTotals[cat.name] || 0;
+                        const pct = (val / week.total) * 100;
+                        if (pct <= 0) return '';
+                        return `<div style="width:${pct.toFixed(1)}%" class="${cat.color} h-full" title="${cat.name}: ${formatEuro(val)}"></div>`;
+                    }).join('');
+                    miniBarHtml = `<div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden flex mt-3">${segments}</div>`;
+                }
+
+                // Hafta içindeki fişleri yeniden eskiye sırala
+                week.receipts.sort((a, b) => b.date.localeCompare(a.date));
+
+                const receiptsHtml = week.receipts.map(rcp => {
+                    const isRcpOpen = expandedReceiptIds.has(rcp.id);
+                    const itemsListHtml = (rcp.items || []).map(it => {
+                        const cm = getCategoryMeta(it.category);
+                        return `
+                            <div class="flex items-center justify-between py-2 border-b border-slate-100 last:border-0 text-xs">
+                                <div class="min-w-0 pr-2">
+                                    <p class="font-semibold text-slate-800">${escapeHtml(it.name)} <span class="text-slate-400 font-normal">(${escapeHtml(it.quantity)})</span></p>
+                                    <span class="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border mt-0.5 ${cm.badge}">${escapeHtml(it.category)}</span>
+                                </div>
+                                <span class="font-extrabold text-slate-900 shrink-0">${formatEuro(it.price)}</span>
+                            </div>
+                        `;
+                    }).join('');
+
+                    return `
+                        <div class="bg-slate-50 rounded-2xl border border-slate-200/80 overflow-hidden">
+                            <div onclick="toggleReceiptExpand('${rcp.id}')" class="p-3.5 flex items-center justify-between cursor-pointer active:bg-slate-100">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-700 flex items-center justify-center shrink-0">
+                                        <i class="fas fa-store text-xs"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h5 class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(rcp.store)}</h5>
+                                        <p class="text-[11px] text-slate-500">${formatDateTR(rcp.date)} • ${rcp.items.length} ürün</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2.5 shrink-0">
+                                    <span class="text-sm font-extrabold text-slate-900">${formatEuro(rcp.totalAmount)}</span>
+                                    <i class="fas fa-chevron-${isRcpOpen ? 'up' : 'down'} text-xs text-slate-400"></i>
+                                </div>
+                            </div>
+
+                            ${isRcpOpen ? `
+                                <div class="px-3.5 pb-3.5 pt-1 bg-white border-t border-slate-100">
+                                    <div class="divide-y divide-slate-100">
+                                        ${itemsListHtml}
+                                    </div>
+                                    <div class="flex justify-end gap-2 mt-3 pt-2 border-t border-slate-100">
+                                        <button onclick="openEditModal('${rcp.id}')" class="px-3 py-1.5 bg-blue-50 text-blue-700 rounded-xl text-xs font-bold">
+                                            <i class="fas fa-pen mr-1"></i> Düzenle
+                                        </button>
+                                        <button onclick="askDeleteReceipt('${rcp.id}')" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-xl text-xs font-bold">
+                                            <i class="fas fa-trash-alt mr-1"></i> Sil
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }).join('');
+
+                const weekCard = document.createElement('div');
+                weekCard.className = `bg-white rounded-3xl shadow-xs border ${isCurrent ? 'border-emerald-500/50' : 'border-slate-200/80'} overflow-hidden`;
+                weekCard.innerHTML = `
+                    <div onclick="toggleWeekExpand('${week.info.key}')" class="p-4 cursor-pointer active:bg-slate-50">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-extrabold text-slate-900">${week.info.label}</span>
+                                    ${isCurrent ? '<span class="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">Bu Hafta</span>' : ''}
+                                </div>
+                                <p class="text-[11px] text-slate-500 mt-0.5">${week.receipts.length} alışveriş fişi</p>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="text-lg font-extrabold text-emerald-600">${formatEuro(week.total)}</span>
+                                <i class="fas fa-chevron-${isExpanded ? 'up' : 'down'} text-slate-400 text-xs"></i>
+                            </div>
+                        </div>
+                        ${miniBarHtml}
+                    </div>
+                    ${isExpanded ? `<div class="px-4 pb-4 space-y-2.5 border-t border-slate-100 pt-3">${receiptsHtml}</div>` : ''}
+                `;
+                container.appendChild(weekCard);
+            });
+        }
+
+        function toggleWeekExpand(weekKey) {
+            if (expandedWeekKeys.has(weekKey)) expandedWeekKeys.delete(weekKey);
+            else expandedWeekKeys.add(weekKey);
+            renderWeeklyView();
+        }
+
+        function toggleReceiptExpand(rcpId) {
+            if (expandedReceiptIds.has(rcpId)) expandedReceiptIds.delete(rcpId);
+            else expandedReceiptIds.add(rcpId);
+            renderWeeklyView();
+        }
+
+        // =========================================================================
+        // 9. KATEGORİ ANALİZİ & ÜRÜN ARAMA
+        // =========================================================================
+        function setAnalyticsPeriod(period, btn) {
+            analyticsPeriod = period;
+            document.querySelectorAll('.period-btn').forEach(b => {
+                b.classList.remove('bg-slate-900', 'text-white');
+                b.classList.add('bg-slate-100', 'text-slate-600');
+            });
+            btn.classList.remove('bg-slate-100', 'text-slate-600');
+            btn.classList.add('bg-slate-900', 'text-white');
+            renderCategoriesView();
+        }
+
+        function renderCategoriesView() {
+            const now = new Date();
+            const todayISO = toLocalISODate(now);
+            const currentWeek = getSundayToSundayRange(todayISO);
+
+            const lastWeekDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+            const lastWeek = getSundayToSundayRange(toLocalISODate(lastWeekDate));
+
+            const currentMonthPrefix = todayISO.slice(0, 7); // YYYY-MM
+
+            let label = "Tüm Zamanlar";
+            const filteredReceipts = receipts.filter(r => {
+                if (analyticsPeriod === 'thisWeek') {
+                    label = `Bu Hafta (${currentWeek.label})`;
+                    return getSundayToSundayRange(r.date).key === currentWeek.key;
+                }
+                if (analyticsPeriod === 'lastWeek') {
+                    label = `Geçen Hafta (${lastWeek.label})`;
+                    return getSundayToSundayRange(r.date).key === lastWeek.key;
+                }
+                if (analyticsPeriod === 'thisMonth') {
+                    label = `Bu Ay (${MONTHS_TR_SHORT[now.getMonth()]} ${now.getFullYear()})`;
+                    return r.date.startsWith(currentMonthPrefix);
+                }
+                return true;
+            });
+
+            document.getElementById('analytics-period-label').textContent = label;
+
+            const catSums = {};
+            let grandTotal = 0;
+
+            filteredReceipts.forEach(r => {
+                (r.items || []).forEach(it => {
+                    catSums[it.category] = (catSums[it.category] || 0) + it.price;
+                    grandTotal += it.price;
+                });
+            });
+
+            document.getElementById('analytics-grand-total').textContent = formatEuro(grandTotal);
+
+            const listEl = document.getElementById('category-breakdown-list');
+            if (grandTotal <= 0) {
+                listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-6">Seçili dönemde harcama kaydı bulunmuyor.</p>`;
+                return;
+            }
+
+            const sortedCats = CATEGORIES.map(c => ({
+                ...c,
+                amount: catSums[c.name] || 0
+            })).filter(c => c.amount > 0).sort((a, b) => b.amount - a.amount);
+
+            listEl.innerHTML = sortedCats.map(c => {
+                const pct = ((c.amount / grandTotal) * 100).toFixed(1);
+                return `
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between text-xs">
+                            <div class="flex items-center gap-2 font-bold text-slate-800">
+                                <span class="w-6 h-6 rounded-lg ${c.color} text-white flex items-center justify-center text-[11px]">
+                                    <i class="fas ${c.icon}"></i>
+                                </span>
+                                <span>${c.name}</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="font-extrabold text-slate-900">${formatEuro(c.amount)}</span>
+                                <span class="text-slate-400 ml-1">(%${pct})</span>
+                            </div>
+                        </div>
+                        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div class="${c.color} h-full rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderProductSearch() {
+            const q = document.getElementById('product-search-input').value.toLowerCase().trim();
+            const resBox = document.getElementById('product-search-results');
+
+            if (!q) {
+                resBox.classList.add('hidden');
+                resBox.innerHTML = '';
+                return;
+            }
+
+            const matches = [];
+            receipts.forEach(r => {
+                (r.items || []).forEach(it => {
+                    if (it.name.toLowerCase().includes(q) || it.category.toLowerCase().includes(q)) {
+                        matches.push({
+                            item: it,
+                            store: r.store,
+                            date: r.date
+                        });
+                    }
+                });
+            });
+
+            matches.sort((a, b) => b.date.localeCompare(a.date));
+            resBox.classList.remove('hidden');
+
+            if (matches.length === 0) {
+                resBox.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">"${escapeHtml(q)}" ile eşleşen ürün bulunamadı.</p>`;
+                return;
+            }
+
+            resBox.innerHTML = matches.map(m => `
+                <div class="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-100 text-xs">
+                    <div class="min-w-0 pr-2">
+                        <p class="font-bold text-slate-800 truncate">${escapeHtml(m.item.name)}</p>
+                        <p class="text-[11px] text-slate-500">${escapeHtml(m.store)} • ${formatDateTR(m.date)}</p>
+                    </div>
+                    <span class="font-extrabold text-emerald-600 shrink-0">${formatEuro(m.item.price)}</span>
+                </div>
+            `).join('');
+        }
+
+        // =========================================================================
+        // 10. YEDEKLEME, CSV DIŞA AKTARMA VE DEMO VERİSİ
+        // =========================================================================
+        function exportCSV() {
+            if (receipts.length === 0) {
+                showToast("Dışa aktarılacak fiş bulunamadı.", "error");
+                return;
+            }
+            let csv = "\uFEFFHafta (Pazardan Pazara);Tarih;Market;Ürün Adı;Miktar;Kategori;Ürün Tutarı (EUR);Fiş Toplamı (EUR)\n";
+            receipts.forEach(r => {
+                const wLabel = getSundayToSundayRange(r.date).label;
+                (r.items || []).forEach(it => {
+                    csv += [
+                        `"${wLabel}"`,
+                        formatDateTR(r.date),
+                        `"${r.store.replace(/"/g, '""')}"`,
+                        `"${it.name.replace(/"/g, '""')}"`,
+                        `"${(it.quantity || '').replace(/"/g, '""')}"`,
+                        `"${it.category}"`,
+                        it.price.toFixed(2).replace('.', ','),
+                        r.totalAmount.toFixed(2).replace('.', ',')
+                    ].join(";") + "\n";
+                });
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `alisveris_fisleri_${toLocalISODate(new Date())}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast("Excel (CSV) dosyası indirildi.");
+        }
+
+        function exportJSON() {
+            if (receipts.length === 0) {
+                showToast("Yedeklenecek veri yok.", "error");
+                return;
+            }
+            const blob = new Blob([JSON.stringify(receipts, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `fis_yedek_${toLocalISODate(new Date())}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast("Yedek dosyası indirildi.");
+        }
+
+        function importJSON(event) {
+            const file = event.target.files[0];
+            event.target.value = '';
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data)) {
+                        const existing = new Set(receipts.map(r => r.id));
+                        let added = 0;
+                        data.forEach(r => {
+                            if (r.store && r.date && Array.isArray(r.items) && !existing.has(r.id)) {
+                                receipts.push(r);
+                                added++;
+                            }
+                        });
+                        saveReceipts();
+                        refreshAllViews();
+                        showToast(`${added} yeni fiş yedeği yüklendi.`);
+                    } else {
+                        showToast("Geçersiz yedek dosyası!", "error");
+                    }
+                } catch (err) {
+                    showToast("Dosya okunamadı!", "error");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function loadDemoReceipts() {
+            const now = new Date();
+            const todayStr = toLocalISODate(now);
+            const threeDaysAgo = toLocalISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 3));
+            const eightDaysAgo = toLocalISODate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 8));
+
+            const demos = [
+                {
+                    id: 'demo_1_' + Date.now(),
+                    store: 'Lidl',
+                    date: todayStr,
+                    totalAmount: 34.45,
+                    items: [
+                        { name: 'Tavuk Göğsü (Kipfilet 1kg)', quantity: '1 adet', price: 9.49, category: 'Et & Tavuk' },
+                        { name: 'Tam Yağlı Süt 6x1L', quantity: '1 paket', price: 5.94, category: 'Süt & Kahvaltılık' },
+                        { name: 'Salkım Domates', quantity: '1.2 kg', price: 3.12, category: 'Meyve & Sebze' },
+                        { name: 'Çamaşır Deterjanı', quantity: '1 adet', price: 11.95, category: 'Temizlik & Ev' },
+                        { name: 'Tam Buğday Ekmeği', quantity: '2 adet', price: 3.95, category: 'Fırın & Temel Gıda' }
+                    ]
+                },
+                {
+                    id: 'demo_2_' + Date.now(),
+                    store: 'OKay',
+                    date: threeDaysAgo,
+                    totalAmount: 21.80,
+                    items: [
+                        { name: 'Dana Kıyma 500g', quantity: '1 paket', price: 6.85, category: 'Et & Tavuk' },
+                        { name: 'Gouda Peyniri Dilimli', quantity: '1 adet', price: 4.50, category: 'Süt & Kahvaltılık' },
+                        { name: 'Maden Suyu 6x1.5L', quantity: '1 paket', price: 4.20, category: 'İçecek' },
+                        { name: 'Bitter Çikolata', quantity: '2 adet', price: 6.25, category: 'Atıştırmalık & Tatlı' }
+                    ]
+                },
+                {
+                    id: 'demo_3_' + Date.now(),
+                    store: 'Colruyt',
+                    date: eightDaysAgo,
+                    totalAmount: 48.60,
+                    items: [
+                        { name: 'Zeytinyağı Sızma 1L', quantity: '1 adet', price: 12.90, category: 'Fırın & Temel Gıda' },
+                        { name: 'Muz', quantity: '1.5 kg', price: 2.85, category: 'Meyve & Sebze' },
+                        { name: 'Bulaşık Makinesi Tableti', quantity: '1 kutu', price: 14.95, category: 'Temizlik & Ev' },
+                        { name: 'Şampuan & Duş Jeli', quantity: '2 adet', price: 8.40, category: 'Kişisel Bakım & Diğer' },
+                        { name: 'Yumurta 12li', quantity: '1 kutu', price: 3.50, category: 'Süt & Kahvaltılık' },
+                        { name: 'Portakal Suyu', quantity: '2 adet', price: 6.00, category: 'İçecek' }
+                    ]
+                }
+            ];
+
+            receipts = [...receipts, ...demos];
+            saveReceipts();
+            demos.forEach(d => expandedWeekKeys.add(getSundayToSundayRange(d.date).key));
+            refreshAllViews();
+            switchTab('weekly');
+            showToast("Örnek fişler Pazardan Pazara haftalara eklendi!");
+        }
+
+        // =========================================================================
+        // 11. YARDIMCI FONKSİYONLAR & NAVİGASYON
+        // =========================================================================
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+            document.getElementById('tab-' + tabName).classList.add('active');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.classList.remove('text-slate-400', 'font-semibold');
+                    btn.classList.add('text-emerald-600', 'font-extrabold');
+                } else {
+                    btn.classList.remove('text-emerald-600', 'font-extrabold');
+                    btn.classList.add('text-slate-400', 'font-semibold');
+                }
+            });
+
+            if (tabName === 'weekly') renderWeeklyView();
+            if (tabName === 'categories') renderCategoriesView();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function getCategoryMeta(catName) {
+            return CATEGORIES.find(c => c.name === catName) || CATEGORIES[CATEGORIES.length - 1];
+        }
+
+        function formatEuro(val) {
+            return new Intl.NumberFormat('tr-TR', {
+                style: 'currency',
+                currency: 'EUR',
+                minimumFractionDigits: 2
+            }).format(val || 0);
+        }
+
+        function formatDateTR(dateStr) {
+            if (!dateStr) return '';
+            const p = dateStr.split('-');
+            return p.length === 3 ? `${p[2]}.${p[1]}.${p[0]}` : dateStr;
+        }
+
+        function showToast(msg, type = 'success') {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-msg');
+            const iconEl = document.getElementById('toast-icon');
+
+            msgEl.textContent = msg;
+            iconEl.className = type === 'error'
+                ? "fas fa-exclamation-circle text-red-400 text-lg shrink-0"
+                : "fas fa-check-circle text-emerald-400 text-lg shrink-0";
+
+            toast.classList.remove('-translate-y-32', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('-translate-y-32', 'opacity-0');
+            }, 3200);
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
